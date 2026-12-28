@@ -2212,28 +2212,33 @@ script:
                     ESP_LOGD("fetch_currency","************** currency: %s, FAILED **************",cc.c_str());
                   }  
       - http_request.get:
-          url: "https://api.frankfurter.dev/v2/currencies"
+          url: !lambda |-
+            return std::string("https://api.frankfurter.dev/v2/currency/") + id(g_currency_code);
           capture_response: true
-          max_response_buffer_size: 32768
+          max_response_buffer_size: 2048
           on_response:
             then:
               - lambda: |-
-                  id(g_currency_symbol) = id(g_currency_code) == "USD" ? "$" : id(g_currency_code);
-                  if (response->status_code == 200 && !body.empty()) {
-                    std::string code = id(g_currency_code);
-                    std::string needle = std::string("\"iso_code\":\"") + code + "\"";
-                    size_t p = body.find(needle);
-                    if (p != std::string::npos) {
-                      size_t sp = body.find("\"symbol\":\"", p);
-                      if (sp != std::string::npos) {
-                        sp += 10;
-                        size_t ep = body.find("\"", sp);
-                        if (ep != std::string::npos && ep > sp) id(g_currency_symbol) = body.substr(sp, ep - sp);
-                      }
-                    }
+                  if (response->status_code != 200 || body.empty()) {
+                    ESP_LOGE("fetch_currency", "Currency request failed");
+                    return;
                   }
+      
+                  size_t sp = body.find("\"symbol\":");
+                  if (sp == std::string::npos) return;
+      
+                  sp = body.find(':', sp) + 1;
+                  while (sp < body.size() && body[sp] == ' ') sp++;
+      
+                  if (body.compare(sp, 4, "null") == 0) return;
+      
+                  if (sp < body.size() && body[sp] == '"') {
+                    size_t ep = body.find('"', sp + 1);
+                    if (ep != std::string::npos) {
+                      id(g_currency_symbol) = body.substr(sp + 1, ep - sp - 1);
+                    }
+                  }                  
               - script.execute: paint_active
-        
       - lambda: |-
            lv_obj_set_hidden(id(http_box), true);
 
